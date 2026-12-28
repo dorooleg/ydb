@@ -42,4 +42,19 @@ NKikimrBlobStorage::TDataCenterStates SerializeDataCenterStates(const TDataCente
     return result;
 }
 
+bool ClearDefaultGroupStateFields(NKikimrBlobStorage::TGroupInfo& group) {
+    bool changed = false;
+    if (group.HasMirror3dcState() && group.GetMirror3dcState() == NKikimrBlobStorage::TGroupState::NORMAL) {
+        group.ClearMirror3dcState();
+        changed = true;
+    }
+    for (auto& realm : *group.MutableRings()) {
+        if (realm.HasState() && realm.GetState() == TDataCenter::INCLUDED) {
+            realm.ClearState();
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 } // namespace NKikimr

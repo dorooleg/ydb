@@ -20,4 +20,6 @@ inline std::expected<TDataCenterStates, TString> ParseDataCenterStates(const NKi
 
 NKikimrBlobStorage::TDataCenterStates SerializeDataCenterStates(const TDataCenterStates& states);
 
+bool ClearDefaultGroupStateFields(NKikimrBlobStorage::TGroupInfo& group);
+
 } // namespace NKikimr

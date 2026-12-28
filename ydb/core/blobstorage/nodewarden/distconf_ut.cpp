@@ -278,6 +278,54 @@ namespace {
 
 } // anonymous namespace
 
+Y_UNIT_TEST_SUITE(TDistconfCacheTest) {
+    Y_UNIT_TEST(DefaultGroupStatesInEitherArrivalOrder) {
+        NKikimrBlobStorage::TGroupInfo group;
+        group.SetGroupID(0x82000000);
+        group.SetGroupGeneration(2);
+        for (ui32 i = 0; i < 3; ++i) {
+            group.AddRings()->AddFailDomains()->AddVDiskLocations()->SetNodeID(i + 1);
+        }
+        const TString withoutDefaults = group.SerializeAsString();
+        group.SetMirror3dcState(NKikimrBlobStorage::TGroupState::NORMAL);
+        for (auto& ring : *group.MutableRings()) {
+            ring.SetState(NKikimrBlobStorage::TDataCenterState::INCLUDED);
+        }
+        const TString withDefaults = group.SerializeAsString();
+        UNIT_ASSERT(withDefaults != withoutDefaults);
+        for (bool defaultsFirst : {false, true}) {
+            NStorage::TDistributedConfigKeeper keeper(MakeIntrusive<TNodeWardenConfig>(), {}, false);
+            for (const TString& value : {defaultsFirst ? withDefaults : withoutDefaults,
+                    defaultsFirst ? withoutDefaults : withDefaults}) {
+                NKikimrBlobStorage::TCacheUpdate update;
+                auto *item = update.AddKeyValuePairs();
+                item->SetKey("G82000000");
+                item->SetGeneration(2);
+                item->SetValue(value);
+                keeper.ApplyCacheUpdates(&update, 0);
+                UNIT_ASSERT_VALUES_EQUAL(item->GetValue(), withoutDefaults);
+            }
+        }
+    }
+
+    Y_UNIT_TEST(OtherCacheValuesAreNotNormalized) {
+        NStorage::TDistributedConfigKeeper keeper(MakeIntrusive<TNodeWardenConfig>(), {}, false);
+        NKikimrBlobStorage::TGroupInfo group;
+        group.SetGroupID(0x82000000);
+        group.SetGroupGeneration(2);
+        group.SetMirror3dcState(NKikimrBlobStorage::TGroupState::NORMAL);
+        for (const TString key : {"other", "G82000001"}) {
+            NKikimrBlobStorage::TCacheUpdate update;
+            auto *item = update.AddKeyValuePairs();
+            item->SetKey(key);
+            item->SetGeneration(2);
+            item->SetValue(group.SerializeAsString());
+            keeper.ApplyCacheUpdates(&update, 0);
+            UNIT_ASSERT_VALUES_EQUAL(item->GetValue(), group.SerializeAsString());
+        }
+    }
+}
+
 Y_UNIT_TEST_SUITE(TDistconfNodeRoleTest) {
     NKikimrBlobStorage::TStorageConfig MakeStorageConfig(ui32 nodeCount, ui64 generation = 1,
                                                          const std::vector<ui32>& groupNodes = {},

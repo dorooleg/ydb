@@ -6,6 +6,7 @@
 #include <google/protobuf/text_format.h>
 
 #include <library/cpp/testing/gtest/gtest.h>
+#include <util/string/hex.h>
 
 #include <algorithm>
 
@@ -75,6 +76,40 @@ TEST(FailRealmStates, RoleNamesRoundTrip) {
     for (ui32 realm = 0; realm < std::size(expected); ++realm) {
         EXPECT_EQ(group.GetRings(realm).GetState(), expected[realm]);
     }
+}
+
+TEST(FailRealmStates, DefaultFieldsPreservePreviousWireFormat) {
+    const TString cached = HexDecode(
+        "0880808090081002180922270A0B0A090808100118E80720080A0B0A090807100118E80720070A0B0A090809100118E8072009"
+        "22270A0B0A090801100118E80720010A0B0A090802100118E80720020A0B0A090803100118E8072003"
+        "22270A0B0A090805100118E80720050A0B0A090806100118E80720060A0B0A090804100118E8072004"
+        "3000380042004A005080808090085800621209A0878500001000011125000000000000006A182F6F6C61702D706572662F7961656D2D626173653A7373647001");
+    const TString update = HexDecode(
+        "0880808090081002180922290A0B0A090808100118E80720080A0B0A090807100118E80720070A0B0A090809100118E80720091000"
+        "22290A0B0A090801100118E80720010A0B0A090802100118E80720020A0B0A090803100118E80720031000"
+        "22290A0B0A090805100118E80720050A0B0A090806100118E80720060A0B0A090804100118E80720041000"
+        "3000380042004A005080808090085800621209A0878500001000011125000000000000006A182F6F6C61702D706572662F7961656D2D626173653A7373647001B00100");
+    NKikimrBlobStorage::TGroupInfo group;
+    ASSERT_TRUE(group.ParseFromString(update));
+    ASSERT_TRUE(ClearDefaultGroupStateFields(group));
+    EXPECT_EQ(group.SerializeAsString(), cached);
+    EXPECT_FALSE(ClearDefaultGroupStateFields(group));
+    EXPECT_EQ(group.SerializeAsString(), cached);
+}
+
+TEST(FailRealmStates, NormalizationPreservesNonDefaultAndUnknownFields) {
+    NKikimrBlobStorage::TGroupInfo group;
+    ASSERT_TRUE(group.ParseFromString(HexDecode("B00163800607")));
+    group.SetMirror3dcState(NKikimrBlobStorage::TGroupState::DC_FAILURE);
+    group.AddRings()->SetState(TDataCenterState::LEAVING);
+    group.AddRings()->SetState(TDataCenterState::RECOVERING);
+    group.AddRings()->SetState(TDataCenterState::EXCLUDED);
+    group.AddRings();
+    const TString expected = group.SerializeAsString();
+    group.MutableRings(3)->SetState(TDataCenterState::INCLUDED);
+    ASSERT_TRUE(ClearDefaultGroupStateFields(group));
+    EXPECT_EQ(group.SerializeAsString(), expected);
+    EXPECT_FALSE(ClearDefaultGroupStateFields(group));
 }
 
 } // namespace

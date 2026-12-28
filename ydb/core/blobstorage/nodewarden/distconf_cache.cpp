@@ -1,11 +1,21 @@
 #include "distconf.h"
 
+#include <util/string/printf.h>
+
 namespace NKikimr::NStorage {
 
     void TDistributedConfigKeeper::ApplyCacheUpdates(NKikimrBlobStorage::TCacheUpdate *cacheUpdate, ui32 senderNodeId) {
         NKikimrBlobStorage::TCacheUpdate updates;
 
-        for (const auto& item : cacheUpdate->GetKeyValuePairs()) {
+        for (auto& item : *cacheUpdate->MutableKeyValuePairs()) {
+            if (item.HasValue() && item.GetKey().size() == 9 && item.GetKey().front() == 'G') {
+                NKikimrBlobStorage::TGroupInfo group;
+                if (group.ParseFromString(item.GetValue()) && group.HasGroupID() && group.HasGroupGeneration()
+                        && item.GetKey() == Sprintf("G%08" PRIx32, group.GetGroupID())
+                        && item.GetGeneration() == group.GetGroupGeneration() && ClearDefaultGroupStateFields(group)) {
+                    item.SetValue(group.SerializeAsString());
+                }
+            }
             const auto [it, inserted] = Cache.try_emplace(item.GetKey());
             TCacheItem& cacheItem = it->second;
             auto newValue = item.HasValue() ? std::make_optional(item.GetValue()) : std::nullopt;

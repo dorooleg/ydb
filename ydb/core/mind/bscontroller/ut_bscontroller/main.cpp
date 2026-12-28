@@ -1770,6 +1770,24 @@ Y_UNIT_TEST_SUITE(BsControllerConfig) {
         }
     }
 
+    Y_UNIT_TEST(DefaultGroupStateFieldsAreOmitted) {
+        TDataCenterStatesEnv env;
+        const auto initial = env.ReadGroups();
+        UNIT_ASSERT(!initial.empty());
+        for (ui32 pass = 0; pass < 2; ++pass) {
+            for (const auto& [id, group] : env.ReadGroups()) {
+                UNIT_ASSERT(!group.HasMirror3dcState());
+                for (const auto& ring : group.GetRings()) {
+                    UNIT_ASSERT(!ring.HasState());
+                }
+                UNIT_ASSERT_VALUES_EQUAL(group.SerializeAsString(), initial.at(id).SerializeAsString());
+            }
+            if (!pass) {
+                RebootTablet(*env.Runtime, env.TabletId, env.Runtime->AllocateEdgeActor());
+            }
+        }
+    }
+
     Y_UNIT_TEST(DataCenterStatesAndFailRealmStatesArePersisted) {
         using DC = TDataCenterStatesEnv::TDataCenter;
         using R = TDataCenterStatesEnv::TFailRealm;

@@ -2211,6 +2211,7 @@ namespace NKikimr::NBsController {
             if (poolInfo.DDisk) {
                 group->SetDDisk(true);
             }
+            ClearDefaultGroupStateFields(*group);
         }
 
         void TBlobStorageController::SerializeSettings(NKikimrBlobStorage::TUpdateSettings *settings) {
