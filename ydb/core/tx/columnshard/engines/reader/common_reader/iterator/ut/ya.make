@@ -1,9 +1,10 @@
 UNITTEST_FOR(ydb/core/tx/columnshard/engines/reader/common_reader/iterator)
 
-SIZE(SMALL)
+SIZE(MEDIUM)
 
 SRCS(
     ut_sub_columns_fetching.cpp
+    ut_sub_columns_reserve.cpp
 )
 
 PEERDIR(

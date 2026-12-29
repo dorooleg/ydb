@@ -102,8 +102,14 @@ struct TFixture {
 
     void ReadBody(TColumnChunkRestoreInfo& restore, const std::shared_ptr<TTestReadingAction>& action, const TPayload& payload,
         const std::shared_ptr<NArrow::TColumnFilter>& filter = nullptr) const {
-        UNIT_ASSERT_VALUES_EQUAL(action->GetExpectedBlobsCount(), 1);
+        UNIT_ASSERT_VALUES_EQUAL(action->GetExpectedBlobsCount(), 0);
         const auto range = FullRange().BuildSubset(payload.Offset, payload.Size);
+        const auto deferred = restore.ListDeferredDataRanges();
+        UNIT_ASSERT_VALUES_EQUAL(deferred.size(), 1);
+        UNIT_ASSERT_VALUES_EQUAL(deferred.front(), range);
+        restore.ScheduleDeferredDataReads(action);
+        UNIT_ASSERT(restore.ListDeferredDataRanges().empty());
+        UNIT_ASSERT_VALUES_EQUAL(action->GetExpectedBlobsCount(), 1);
         UNIT_ASSERT(action->InspectRanges().contains(range));
         UNIT_ASSERT_VALUES_EQUAL(restore.GetChunks().size(), 1);
         for (auto& [_, chunk] : restore.MutableChunks()) {
