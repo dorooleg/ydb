@@ -5,6 +5,8 @@
 
 #include <util/generic/hash_set.h>
 
+#include <limits>
+
 namespace NKikimr::NArrow::NAccessor {
 
 std::optional<TDictionaryRequest> IAdditionalAccessorData::GetDictionaryRequest() const {
@@ -59,6 +61,52 @@ void TSubColumnsAccessorData::FillPathNames(TPathNames pathNames) {
     YDB_LOG_ENSURE(pathNames.KeyPaths.size() == static_cast<size_t>(Proto.GetKeySubColumns().size()));
     YDB_LOG_ENSURE(pathNames.OtherPaths.size() == static_cast<size_t>(Proto.GetOtherSubColumns().size()));
     PathNames = std::move(pathNames);
+    LayoutStatus = BuildLayout();
+}
+
+const std::vector<ui32>& TSubColumnsAccessorData::GetKeyOffsets() const {
+    return KeyOffsets;
+}
+
+const TConclusionStatus& TSubColumnsAccessorData::GetLayoutStatus() const {
+    return LayoutStatus;
+}
+
+TConclusionStatus TSubColumnsAccessorData::BuildLayout() {
+    if (Proto.GetFormatVersion() != 1) {
+        return TConclusionStatus::Fail("Unsupported SubColumns V2 metadata format version");
+    }
+    if (DictionaryPending && Proto.GetDictionaryId()) {
+        return TConclusionStatus::Fail("SubColumns V2 pending metadata already has a dictionary ID");
+    }
+    const auto& paths = *PathNames;
+    const size_t pathsCount = paths.KeyPaths.size() + paths.OtherPaths.size();
+    THashSet<ui64> ids;
+    ids.reserve(pathsCount);
+    THashSet<TString> names;
+    names.reserve(pathsCount);
+    auto addPath = [&](const ui64 id, const TString& name) {
+        return (DictionaryPending ? !id : Proto.GetDictionaryId() && id && ids.emplace(id).second) && names.emplace(name).second;
+    };
+    KeyOffsets.reserve(paths.KeyPaths.size() + 1);
+    KeyOffsets.push_back(0);
+    for (ui32 i = 0; i < paths.KeyPaths.size(); ++i) {
+        if ((i && paths.KeyPaths[i - 1] >= paths.KeyPaths[i]) || !addPath(Proto.GetKeySubColumns(i).GetGlobalPathId(), paths.KeyPaths[i])) {
+            return TConclusionStatus::Fail("SubColumns V2 key paths have missing IDs, duplicate entries or noncanonical order");
+        }
+        const ui32 size = Proto.GetKeySubColumns(i).GetSize();
+        if (size <= sizeof(ui32) || size > std::numeric_limits<ui32>::max() - KeyOffsets.back()) {
+            return TConclusionStatus::Fail("SubColumns V2 key payload size is invalid or exceeds maximum chunk size");
+        }
+        KeyOffsets.push_back(KeyOffsets.back() + size);
+    }
+    for (ui32 i = 0; i < paths.OtherPaths.size(); ++i) {
+        if ((i && paths.OtherPaths[i - 1] >= paths.OtherPaths[i]) ||
+            !addPath(Proto.GetOtherSubColumns(i).GetGlobalPathId(), paths.OtherPaths[i])) {
+            return TConclusionStatus::Fail("SubColumns V2 others paths have missing IDs, duplicate entries or noncanonical order");
+        }
+    }
+    return TConclusionStatus::Success();
 }
 
 std::optional<NKikimrArrowAccessorProto::TAdditionalAccessorData> TSubColumnsAccessorData::SerializeToProto() const {

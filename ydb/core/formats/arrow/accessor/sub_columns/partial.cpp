@@ -7,7 +7,7 @@ namespace NKikimr::NArrow::NAccessor {
 void TSubColumnsPartialArray::InitOthers(const TString& blob, const TChunkConstructionData& externalInfo,
     const std::shared_ptr<NArrow::TColumnFilter>& applyFilter, const bool deserialize) {
     YDB_LOG_VERIFY_OR_THROW(!OthersData);
-    auto container = NSubColumns::TConstructor::BuildOthersContainer(blob, Header.GetAddressesProto(), externalInfo, deserialize);
+    auto container = NSubColumns::TConstructor::BuildOthersContainer(blob, Header.GetOthersAddressesProto(), externalInfo, deserialize);
     OthersData = NSubColumns::TOthersData(Header.GetOtherStats(), container.DetachResult());
     if (applyFilter) {
         OthersData = OthersData->ApplyFilter(*applyFilter, Settings);

@@ -28,10 +28,9 @@ private:
     ui32 ColumnsSize = 0;
     ui32 OthersSize = 0;
     std::shared_ptr<const TSubColumnsAccessorData> Metadata;
-    std::vector<NV2::TPayloadRange> KeyRanges;
     std::optional<NV2::TPayloadRange> OthersRange;
-    std::vector<std::optional<NV2::TSubColumnPayloadHeader>> ColumnPayloadHeaders;
-    std::optional<NV2::TOthersPayloadHeader> OthersPayloadHeader;
+    absl::flat_hash_map<ui32, NV2::TSubColumnPayloadHeader> ColumnPayloadHeaders;
+    std::optional<NV2::TPayloadRange> OthersBodyRange;
 
     TReadRange GetPayloadBodyRange(ui32 index, bool isColumn) const;
     const NV2::TSubColumnPayloadHeader& GetColumnPayloadHeader(ui32 index) const;
@@ -40,13 +39,14 @@ public:
     static TConclusion<TSubColumnsHeader> BuildFromMetadata(std::shared_ptr<const TSubColumnsAccessorData> metadata, ui64 payloadSize);
     bool IsSubColumnsV2() const;
     TConclusionStatus ReadPayloadHeader(bool isColumn, ui32 index, TStringBuf prefix, ui32 recordsCount);
-    void FinishPayloadHeaders();
     TReadRange GetPayloadRange(ui32 index, bool isColumn) const;
+    ui32 GetColumnBlobSize(ui32 index) const;
+    std::shared_ptr<IAdditionalAccessorData> GetColumnAdditionalData(ui32 index) const;
 
     NJson::TJsonValue DebugJson() const {
         NJson::TJsonValue blobSizeColumns = NJson::JSON_ARRAY;
-        for (const auto& keyColumn: AddressesProto.GetKeyColumns()) {
-            blobSizeColumns.AppendValue(keyColumn.GetSize());
+        for (ui32 i = 0; i < ColumnStats.GetColumnsCount(); ++i) {
+            blobSizeColumns.AppendValue(ColumnStats.HasStats(i) ? GetColumnBlobSize(i) : 0);
         }
         NJson::TJsonValue blobSizeOthers = NJson::JSON_ARRAY;
         for (const auto& otherColumn: AddressesProto.GetOtherColumns()) {
@@ -110,7 +110,7 @@ public:
         return OtherStats;
     }
 
-    const NKikimrArrowAccessorProto::TSubColumnsAccessor& GetAddressesProto() const {
+    const NKikimrArrowAccessorProto::TSubColumnsAccessor& GetOthersAddressesProto() const {
         return AddressesProto;
     }
 

@@ -53,14 +53,24 @@ private:
     // keys are references to DataNames array values
     absl::flat_hash_map<std::string_view, ui32> ColumnIndexes;
 
+    struct TPathStats {
+        ui32 RecordsCount;
+        ui32 Size;
+        IChunkedArray::EType AccessorType;
+        EValueType ValueType;
+    };
+
+    std::shared_ptr<const std::vector<TString>> PathNames;
+    using TLoadedStats = absl::flat_hash_map<ui32, TPathStats>;
+    std::shared_ptr<TLoadedStats> LoadedStats;
+
+    const TPathStats& GetLoadedStats(ui32 index) const;
+    TDictStats Materialize() const;
+
 public:
-    std::optional<ui32> GetExactKeyIndexOptional(const std::string_view name) const {
-        const auto it = ColumnIndexes.find(name);
-        if (it != ColumnIndexes.end()) {
-            return it->second;
-        }
-        return std::nullopt;
-    }
+    explicit TDictStats(std::shared_ptr<const std::vector<TString>> pathNames);
+    void SetStats(ui32 index, ui32 recordsCount, ui32 size, IChunkedArray::EType accessorType, EValueType valueType);
+    std::optional<ui32> GetExactKeyIndexOptional(std::string_view name) const;
 
     ui32 GetExactKeyIndexVerified(const std::string_view keyName) const {
         const auto idx = GetExactKeyIndexOptional(keyName);
@@ -70,13 +80,16 @@ public:
 
     ui32 GetFilledValuesCount() const {
         ui32 result = 0;
-        for (ui32 i = 0; i < (ui32)DataRecordsCount->length(); ++i) {
+        for (ui32 i = 0; i < GetColumnsCount(); ++i) {
             result += GetColumnRecordsCount(i);
         }
         return result;
     }
 
     NJson::TJsonValue DebugJson() const {
+        if (PathNames) {
+            return Materialize().DebugJson();
+        }
         NJson::TJsonValue result = NJson::JSON_MAP;
         result.InsertValue("key_names", NArrow::DebugJson(DataNames, 1000000, 1000000)["data"]);
         result.InsertValue("records", NArrow::DebugJson(DataRecordsCount, 1000000, 1000000)["data"]);
@@ -256,15 +269,14 @@ public:
 
     std::shared_ptr<arrow::Schema> BuildColumnsSchema() const {
         arrow::FieldVector fields;
-        for (ui32 i = 0; i < DataNames->length(); ++i) {
+        for (ui32 i = 0; i < GetColumnsCount(); ++i) {
             fields.emplace_back(GetField(i));
         }
         return std::make_shared<arrow::Schema>(fields);
     }
 
     std::shared_ptr<arrow::Field> GetField(const ui32 index) const {
-        YDB_LOG_VERIFY_OR_THROW(index < DataNames->length());
-        auto name = DataNames->GetView(index);
+        auto name = GetColumnName(index);
         return std::make_shared<arrow::Field>(std::string(name.data(), name.size()), GetArrowTypeForValueType(GetValueType(index)));
     }
 
@@ -274,11 +286,11 @@ public:
     }
 
     ui32 GetDataNamesCount() const {
-        return DataNames->length();
+        return PathNames ? PathNames->size() : DataNames->length();
     }
 
     ui32 GetColumnsCount() const {
-        return Original->num_rows();
+        return GetDataNamesCount();
     }
 
     // The serialization constructor for `columnIndex`. encodingParams selects the offset/index

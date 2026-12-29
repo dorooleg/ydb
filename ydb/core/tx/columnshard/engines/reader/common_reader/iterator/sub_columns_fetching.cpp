@@ -75,7 +75,7 @@ void TColumnChunkRestoreInfo::InitHeaderReading(const std::shared_ptr<IBlobsRead
                 addHeader(true, i);
             }
         }
-        if (header.GetPayloadRange(0, false).GetSize() && !header.GetAddressesProto().OtherColumnsSize()) {
+        if (header.GetPayloadRange(0, false).GetSize() && !header.GetOthersAddressesProto().OtherColumnsSize()) {
             addHeader(false, 0);
         }
     } else {
@@ -119,7 +119,6 @@ TConclusion<ui64> TColumnChunkRestoreInfo::ReadPayloadHeaders(
         }
     }
     if (changed) {
-        header.FinishPayloadHeaders();
         PartialArray = PartialArray->WithHeader(header);
     }
     return bytesRead;
@@ -171,7 +170,6 @@ TConclusionStatus TColumnChunkRestoreInfo::RestoreBodies(
                 return status;
             }
         }
-        header.FinishPayloadHeaders();
         PartialArray = PartialArray->WithHeader(header);
     }
     if (OthersBlobs) {
@@ -188,8 +186,7 @@ TConclusionStatus TColumnChunkRestoreInfo::RestoreBodies(
         const auto body = header.GetColumnReadRange(index);
         const ui32 prefix = body.GetOffset() - header.GetPayloadRange(index, true).GetOffset();
         const TString columnBlob = blob.substr(prefix, body.GetSize());
-        auto metadata =
-            NArrow::NAccessor::BuildAdditionalAccessorData(header.GetAddressesProto().GetKeyColumns(index).GetAdditionalAccessorData());
+        auto metadata = header.GetColumnAdditionalData(index);
         auto loader = std::make_shared<TColumnLoader>(ChunkExternalInfo.GetDefaultSerializer(),
             header.GetAccessorConstructor(index, Settings.GetEncodingParams()), header.GetField(index), nullptr, 0);
         const std::shared_ptr<IArray> array =
@@ -204,8 +201,7 @@ TConclusionStatus TColumnChunkRestoreInfo::RestoreBodies(
 TConclusion<std::shared_ptr<arrow::Array>> TColumnChunkRestoreInfo::BuildDictionaryOnlyValues(
     const ui32 columnIndex, const TString& blob) const {
     const auto& header = PartialArray->GetHeader();
-    const auto metadata =
-        NArrow::NAccessor::BuildAdditionalAccessorData(header.GetAddressesProto().GetKeyColumns(columnIndex).GetAdditionalAccessorData());
+    const auto metadata = header.GetColumnAdditionalData(columnIndex);
     const NArrow::NAccessor::TChunkConstructionData info(
         GetRecordsCount(), nullptr, header.GetField(columnIndex)->type(), ChunkExternalInfo.GetDefaultSerializer(), std::nullopt, metadata);
     return NSubColumns::BuildDictionaryOnlyValues(header.GetAccessorConstructor(columnIndex, Settings.GetEncodingParams()), blob, info);

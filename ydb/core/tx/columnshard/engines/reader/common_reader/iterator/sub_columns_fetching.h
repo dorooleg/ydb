@@ -191,8 +191,7 @@ public:
         if (!header.GetColumnStats().HasStats(colIndex)) {
             return std::nullopt;
         }
-        const auto additionalData =
-            NArrow::NAccessor::BuildAdditionalAccessorData(header.GetAddressesProto().GetKeyColumns(colIndex).GetAdditionalAccessorData());
+        const auto additionalData = header.GetColumnAdditionalData(colIndex);
         const auto* dictData = dynamic_cast<const NArrow::NAccessor::TDictionaryAccessorData*>(additionalData.get());
         if (!dictData || !dictData->DictionaryBlobSize) {
             return std::nullopt;

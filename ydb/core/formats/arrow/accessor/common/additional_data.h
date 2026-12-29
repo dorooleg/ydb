@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ydb/library/formats/arrow/protos/accessor.pb.h>
+#include <ydb/library/conclusion/status.h>
 
 #include <util/generic/string.h>
 #include <util/system/types.h>
@@ -65,6 +66,10 @@ private:
     const NKikimrArrowAccessorProto::TSubColumnsAccessorData Proto;
     std::optional<TPathNames> PathNames;
     const bool DictionaryPending;
+    std::vector<ui32> KeyOffsets;
+    TConclusionStatus LayoutStatus = TConclusionStatus::Fail("SubColumns V2 path names must be loaded before planning reads");
+
+    TConclusionStatus BuildLayout();
 
 public:
     explicit TSubColumnsAccessorData(NKikimrArrowAccessorProto::TSubColumnsAccessorData proto,
@@ -73,6 +78,8 @@ public:
     const NKikimrArrowAccessorProto::TSubColumnsAccessorData& GetProto() const;
     const std::optional<TPathNames>& GetPathNames() const;
     void FillPathNames(TPathNames pathNames);
+    const std::vector<ui32>& GetKeyOffsets() const;
+    const TConclusionStatus& GetLayoutStatus() const;
 
     bool IsDictionaryPending() const;
 

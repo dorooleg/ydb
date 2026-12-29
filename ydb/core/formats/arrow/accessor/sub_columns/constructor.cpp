@@ -41,28 +41,25 @@ TConclusion<std::shared_ptr<IChunkedArray>> TConstructor::DoDeserializeFromStrin
         return conclusion;
     }
     ui32 currentIndex = headerConclusion->GetHeaderSize();
-    const auto& proto = headerConclusion->GetAddressesProto();
+    const auto& proto = headerConclusion->GetOthersAddressesProto();
 
     std::shared_ptr<TGeneralContainer> columnKeysContainer;
     {
         std::vector<std::shared_ptr<IChunkedArray>> columns;
         auto schema = headerConclusion->GetColumnStats().BuildColumnsSchema();
-        YDB_LOG_VERIFY_OR_THROW(headerConclusion->GetColumnStats().GetColumnsCount() == (ui32)proto.GetKeyColumns().size(),
-            {"schema", headerConclusion->GetColumnStats().GetColumnsCount()},
-            {"proto", proto.GetKeyColumns().size()});
-        for (ui32 i = 0; i < (ui32)proto.GetKeyColumns().size(); ++i) {
+        for (ui32 i = 0; i < headerConclusion->GetColumnStats().GetColumnsCount(); ++i) {
             std::shared_ptr<TColumnLoader> columnLoader =
                 std::make_shared<TColumnLoader>(externalInfo.GetDefaultSerializer(),
                     headerConclusion->GetAccessorConstructor(i, Settings.GetEncodingParams()), schema->field(i), nullptr, 0);
             // the array outlives originalData, so it must own its slice of the blob
             const auto range = headerConclusion->IsSubColumnsV2() ? headerConclusion->GetColumnReadRange(i)
-                                                                : TReadRange(currentIndex, proto.GetKeyColumns(i).GetSize());
+                                                                : TReadRange(currentIndex, headerConclusion->GetColumnBlobSize(i));
             YDB_LOG_ENSURE(ui64(range.GetOffset()) + range.GetSize() <= originalData.size());
             const TString columnBlob(originalData.data() + range.GetOffset(), range.GetSize());
-            auto additionalData = NArrow::NAccessor::BuildAdditionalAccessorData(proto.GetKeyColumns(i).GetAdditionalAccessorData());
+            auto additionalData = headerConclusion->GetColumnAdditionalData(i);
             columns.emplace_back(std::make_shared<TDeserializeChunkedArray>(
                 externalInfo.GetRecordsCount(), columnLoader, columnBlob, true, std::move(additionalData)));
-            currentIndex += proto.GetKeyColumns(i).GetSize();
+            currentIndex += range.GetSize();
         }
         columnKeysContainer = columns.empty() ? std::make_shared<TGeneralContainer>(externalInfo.GetRecordsCount())
                                               : std::make_shared<TGeneralContainer>(schema, std::move(columns));

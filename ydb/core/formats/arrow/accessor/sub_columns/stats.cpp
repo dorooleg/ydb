@@ -14,7 +14,59 @@
 #include <contrib/libs/apache/arrow/cpp/src/arrow/type_traits.h>
 #include <ydb/library/conclusion/verify/verify.h>
 
+#include <algorithm>
+
 namespace NKikimr::NArrow::NAccessor::NSubColumns {
+
+TDictStats::TDictStats(std::shared_ptr<const std::vector<TString>> pathNames)
+    : PathNames(std::move(pathNames)) {
+    YDB_LOG_ENSURE(PathNames);
+}
+
+void TDictStats::SetStats(const ui32 index, const ui32 recordsCount, const ui32 size,
+    const IChunkedArray::EType accessorType, const EValueType valueType) {
+    YDB_LOG_ENSURE(PathNames && index < PathNames->size());
+    if (!LoadedStats) {
+        LoadedStats = std::make_shared<TLoadedStats>();
+    } else if (!LoadedStats.unique()) {
+        LoadedStats = std::make_shared<TLoadedStats>(*LoadedStats);
+    }
+    LoadedStats->insert_or_assign(index, TPathStats{ recordsCount, size, accessorType, valueType });
+}
+
+const TDictStats::TPathStats& TDictStats::GetLoadedStats(const ui32 index) const {
+    YDB_LOG_ENSURE(LoadedStats);
+    const auto it = LoadedStats->find(index);
+    YDB_LOG_ENSURE(it != LoadedStats->end());
+    return it->second;
+}
+
+std::optional<ui32> TDictStats::GetExactKeyIndexOptional(const std::string_view name) const {
+    if (PathNames) {
+        const auto it = std::lower_bound(PathNames->begin(), PathNames->end(), name,
+            [](const TString& path, const std::string_view key) {
+                return std::string_view(path.data(), path.size()) < key;
+            });
+        if (it != PathNames->end() && std::string_view(it->data(), it->size()) == name) {
+            return it - PathNames->begin();
+        }
+        return std::nullopt;
+    }
+    const auto it = ColumnIndexes.find(name);
+    return it != ColumnIndexes.end() ? std::optional<ui32>(it->second) : std::nullopt;
+}
+
+TDictStats TDictStats::Materialize() const {
+    TBuilder builder;
+    for (ui32 i = 0; i < GetColumnsCount(); ++i) {
+        if (HasStats(i)) {
+            builder.Add(GetColumnName(i), GetColumnRecordsCount(i), GetColumnSize(i), GetAccessorType(i), GetValueType(i));
+        } else {
+            builder.AddName(GetColumnNameString(i));
+        }
+    }
+    return builder.Finish();
+}
 
 TDictStats TDictStats::SelectSeparatedColumns(const TSettings& settings, const ui32 recordsCount) const {
     std::map<ui64, std::vector<TRTStats>> bySize;
@@ -61,21 +113,36 @@ TDictStats TDictStats::Merge(const std::vector<TDictStats>& stats, const TSettin
 }
 
 bool TDictStats::HasStats(const ui32 index) const {
+    if (PathNames) {
+        YDB_LOG_ENSURE(index < PathNames->size());
+        return LoadedStats && LoadedStats->contains(index);
+    }
     YDB_LOG_ENSURE(index < DataRecordsCount->length());
     return DataRecordsCount->IsValid(index);
 }
 
 ui32 TDictStats::GetColumnRecordsCount(const ui32 index) const {
+    if (PathNames) {
+        return GetLoadedStats(index).RecordsCount;
+    }
     YDB_LOG_ENSURE(index < DataRecordsCount->length() && DataRecordsCount->IsValid(index));
     return DataRecordsCount->Value(index);
 }
 
 ui32 TDictStats::GetColumnSize(const ui32 index) const {
+    if (PathNames) {
+        return GetLoadedStats(index).Size;
+    }
     YDB_LOG_ENSURE(index < DataSize->length() && DataSize->IsValid(index));
     return DataSize->Value(index);
 }
 
 std::string_view TDictStats::GetColumnName(const ui32 index) const {
+    if (PathNames) {
+        YDB_LOG_ENSURE(index < PathNames->size());
+        const auto& name = (*PathNames)[index];
+        return std::string_view(name.data(), name.size());
+    }
     YDB_LOG_VERIFY_OR_THROW(index < DataNames->length());
     auto view = DataNames->GetView(index);
     return std::string_view(view.data(), view.size());
@@ -156,6 +223,9 @@ TDictStats TDictStats::DeserializeFromBlob(const TString& blob) {
 }
 
 TString TDictStats::SerializeAsString(const std::shared_ptr<NSerialization::ISerializer>& serializer) const {
+    if (PathNames) {
+        return Materialize().SerializeAsString(serializer);
+    }
     YDB_LOG_ENSURE(!DataRecordsCount->null_count() && !DataSize->null_count() && !AccessorType->null_count() && !ValueType->null_count());
     if (serializer) {
         YDB_LOG_VERIFY_OR_THROW(serializer);
@@ -166,11 +236,17 @@ TString TDictStats::SerializeAsString(const std::shared_ptr<NSerialization::ISer
 }
 
 IChunkedArray::EType TDictStats::GetAccessorType(const ui32 columnIndex) const {
+    if (PathNames) {
+        return GetLoadedStats(columnIndex).AccessorType;
+    }
     YDB_LOG_ENSURE(columnIndex < AccessorType->length() && AccessorType->IsValid(columnIndex));
     return (IChunkedArray::EType)AccessorType->Value(columnIndex);
 }
 
 EValueType TDictStats::GetValueType(const ui32 columnIndex) const {
+    if (PathNames) {
+        return GetLoadedStats(columnIndex).ValueType;
+    }
     YDB_LOG_ENSURE(columnIndex < ValueType->length() && ValueType->IsValid(columnIndex));
     return (EValueType)ValueType->Value(columnIndex);
 }

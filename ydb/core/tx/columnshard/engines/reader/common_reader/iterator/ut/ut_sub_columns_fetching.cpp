@@ -194,6 +194,8 @@ Y_UNIT_TEST_SUITE(TSubColumnsV2Fetching) {
         CheckValues(result, "$.z", { "3" });
         UNIT_ASSERT(!original->HasSubColumnData(R"("a")"));
         UNIT_ASSERT_VALUES_EQUAL(next.GetRecordsCount(), 3);
+        UNIT_ASSERT(!original->GetHeader().GetColumnStats().HasStats(0));
+        UNIT_ASSERT(result->GetHeader().GetColumnStats().HasStats(0));
     }
 
     Y_UNIT_TEST(PendingSpecificPathAfterLoadedAncestor) {
