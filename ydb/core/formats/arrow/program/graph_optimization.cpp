@@ -926,8 +926,7 @@ void TGraph::MergeFilters() {
 
 TConclusionStatus TGraph::OptimizeConditions() {
     return OptimizeUntilNoChanges(*this, [this](TGraphNode& node) -> TConclusion<bool> {
-        for (const auto optimization : { &TGraph::OptimizeFilterWithCoalesce, &TGraph::OptimizeConditionsForIndexes,
-                 &TGraph::OptimizeConditionsForPatternHints, &TGraph::OptimizeConditionsForStream }) {
+        for (const auto optimization : { &TGraph::OptimizeFilterWithCoalesce, &TGraph::OptimizeConditionsForStream }) {
             auto conclusion = (this->*optimization)(&node);
             if (conclusion.IsFail() || *conclusion) {
                 return conclusion;
